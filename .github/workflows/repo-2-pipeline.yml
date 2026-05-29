@@ -1,0 +1,20 @@
+name: Repo 2 Pipeline
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Show files
+        run: ls -la
+
+      - name: Run Repo 2 Pipeline
+        run: |
+          echo "Running pipeline in my-test-repo"
+          echo "Add tests/deployment here"
