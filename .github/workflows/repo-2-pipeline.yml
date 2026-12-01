@@ -1,20 +1,83 @@
 name: Repo 2 Pipeline
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
+    inputs:
+      service_name:
+        description: "Service name (e.g., auth, user, wallet)"
+        required: true
+        default: "auth"
+      env_name:
+        description: "Target environment (e.g., uat, prod)"
+        required: true
+        default: "uat"
 
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.service_name }}-${{ inputs.env_name }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Show files
         run: ls -la
 
+      - name: Calculate and push next version
+        id: version
+        run: |
+          SERVICE="${{ inputs.service_name }}"
+          ENV="${{ inputs.env_name }}"
+
+          # Fetch latest tags from remote
+          git fetch --tags --force
+
+          # Find latest version tag for this service (e.g., auth-v1.0.1)
+          LATEST_TAG=$(git tag -l "${SERVICE}-v*" --sort=-v:refname | head -n 1)
+
+          if [ -z "$LATEST_TAG" ]; then
+            NEXT_VERSION="1.0.1"
+          else
+            CURRENT_VER=${LATEST_TAG#${SERVICE}-v}
+            MAJOR=$(echo "$CURRENT_VER" | cut -d. -f1)
+            MINOR=$(echo "$CURRENT_VER" | cut -d. -f2)
+            PATCH=$(echo "$CURRENT_VER" | cut -d. -f3)
+            NEXT_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+
+          NEW_TAG="${SERVICE}-v${NEXT_VERSION}"
+          ENV_POINTER_TAG="deployed-${ENV}-${SERVICE}"
+
+          # Configure git identity for automated tag push
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Create and push the new version tag
+          git tag "$NEW_TAG"
+          git push origin "$NEW_TAG"
+
+          # Move the environment pointer tag (e.g., deployed-uat-auth) to this version
+          git tag -f "$ENV_POINTER_TAG" "$NEW_TAG" -m "Deployed ${NEW_TAG} to ${ENV}"
+          git push origin "$ENV_POINTER_TAG" --force
+
+          echo "version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+          echo "Previous tag: ${LATEST_TAG:-none}"
+          echo "New version tag: $NEW_TAG"
+          echo "Environment pointer: $ENV_POINTER_TAG -> $NEW_TAG"
+
       - name: Run Repo 2 Pipeline
         run: |
           echo "Running pipeline in my-test-repo"
+          echo "Service: ${{ inputs.service_name }}"
+          echo "Environment: ${{ inputs.env_name }}"
+          echo "Version: ${{ steps.version.outputs.version }}"
+          echo "Tag: ${{ steps.version.outputs.tag }}"
           echo "Add tests/deployment here"
